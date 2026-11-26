@@ -1,0 +1,13 @@
+[project]
+name = "sales-list-builder"
+version = "1.0.0"
+description = "公的な法人データから、地域・業種などの条件に合う企業リストを作り、毎週更新する"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

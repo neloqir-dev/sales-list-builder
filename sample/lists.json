@@ -1,0 +1,26 @@
+{
+  "mode": "sample",
+  "updated_at": "2026-11-23 06:00",
+  "today": "2026-11-23",
+  "lists": [
+    {
+      "id": "tokyo-it",
+      "name": "【サンプル】東京都の情報通信業(従業員10〜100人)",
+      "conditions": "東京都 / 業種: 情報通信業 / 従業員 10人以上 100人以下",
+      "count": 28,
+      "new_count": 1,
+      "pending": 0,
+      "file": "lists/tokyo-it.csv"
+    },
+    {
+      "id": "osaka-food",
+      "name": "【サンプル】大阪府の食品関連(製造・卸売)",
+      "conditions": "大阪府 / 業種: 製造業・卸売業 / 設立 2000年〜2026年",
+      "count": 32,
+      "new_count": 2,
+      "pending": 0,
+      "file": "lists/osaka-food.csv"
+    }
+  ],
+  "failed": []
+}

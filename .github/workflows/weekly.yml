@@ -1,0 +1,62 @@
+name: 毎週のリスト更新
+
+on:
+  schedule:
+    # 毎週月曜の朝6時(日本時間)= 日曜21時(協定世界時)。GitHubの混雑で遅れることがあります
+    - cron: "0 21 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: weekly-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 設定を確認する
+        id: ready
+        env:
+          GBIZINFO_API_TOKEN: ${{ secrets.GBIZINFO_API_TOKEN }}
+        run: |
+          if [ -z "$GBIZINFO_API_TOKEN" ]; then
+            echo "::notice::GBIZINFO_API_TOKEN が未登録のため、更新を行いません(Settings → Secrets で登録してください)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.ready == 'true'
+      - uses: actions/setup-python@v5
+        if: steps.ready.outputs.ready == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: リストを更新して通知する
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          PYTHONPATH: src
+          GBIZINFO_API_TOKEN: ${{ secrets.GBIZINFO_API_TOKEN }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: python -m sales_list.main
+
+      - name: リストを保存する
+        # 一部のリストで失敗しても、更新できた分は保存する
+        if: always() && steps.ready.outputs.ready == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data data
+          if git diff --cached --quiet; then
+            echo "変更なし"
+          else
+            git commit -m "営業リストを更新 $(TZ=Asia/Tokyo date +%Y-%m-%d)"
+            git push
+          fi

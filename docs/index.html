@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>営業リスト自動作成</title>
+  <meta name="description" content="公的な法人データから、地域・業種などの条件に合う企業を一覧にし、毎週更新する画面です。">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <h1>営業リスト自動作成</h1>
+      <p class="updated" id="updated">読み込み中…</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <p class="banner" id="sample-banner" hidden>
+      表示中のデータは<strong>架空のサンプル</strong>です。会社名・法人番号・所在地・数字は実在のものではありません。
+    </p>
+    <p class="banner banner-warn" id="failure-banner" hidden></p>
+    <p class="banner" id="no-data" hidden>
+      まだリストがありません。最初の取得が終わると、ここに企業の一覧が表示されます。
+    </p>
+    <p class="banner banner-warn" id="load-error" hidden>
+      データを読み込めませんでした。時間をおいて再読み込みしてください。
+    </p>
+
+    <div id="content" hidden>
+      <div class="list-tabs chips" id="list-tabs" role="group" aria-label="リストの切り替え"></div>
+      <p class="conditions" id="conditions"></p>
+
+      <section class="tiles" aria-label="このリストのまとめ">
+        <div class="tile"><span class="tile-label">掲載企業</span><span class="tile-value" id="tile-total">–</span></div>
+        <div class="tile"><span class="tile-label">今回の新着</span><span class="tile-value" id="tile-new">–</span></div>
+        <div class="tile"><span class="tile-label">調査待ち</span><span class="tile-value" id="tile-pending">–</span></div>
+      </section>
+
+      <section class="filters" aria-label="絞り込みと並べ替え">
+        <input class="search" id="search" type="search" placeholder="法人名・所在地・事業内容で検索" aria-label="法人名・所在地・事業内容で検索">
+        <label><span>業種</span><select id="industry"><option value="">すべて</option></select></label>
+        <label><span>並び順</span>
+          <select id="sort">
+            <option value="added">追加日が新しい順</option>
+            <option value="founded">設立が新しい順</option>
+            <option value="employees">従業員数が多い順</option>
+            <option value="capital">資本金が多い順</option>
+            <option value="name">法人名の順</option>
+          </select>
+        </label>
+        <button type="button" class="chip" id="only-new" aria-pressed="false">新着だけ</button>
+      </section>
+
+      <div class="result-bar">
+        <p class="shown" id="shown" aria-live="polite"></p>
+        <a class="button" id="download" href="#" download>このリストをCSVで保存</a>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">法人名</th>
+              <th scope="col">所在地</th>
+              <th scope="col">業種</th>
+              <th scope="col" class="num">設立</th>
+              <th scope="col" class="num">資本金</th>
+              <th scope="col" class="num">従業員数</th>
+              <th scope="col" class="num">追加日</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="empty" hidden>当てはまる企業はありません。</p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p id="credit"></p>
+      <p>掲載しているのは法人の公開情報のみです。内容は取得した時点のもので、最新の情報は各社の公表内容でご確認ください。</p>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
