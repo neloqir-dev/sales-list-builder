@@ -6,10 +6,14 @@
   <title>営業リスト自動作成</title>
   <meta name="description" content="公的な法人データから、地域・業種などの条件に合う企業を一覧にし、毎週更新する画面です。">
   <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="theme.css">
 </head>
 <body>
-  <header class="site-header">
+  <header class="book-head">
     <div class="wrap">
       <h1>営業リスト自動作成</h1>
       <p class="updated" id="updated">読み込み中…</p>
@@ -32,6 +36,32 @@
       <div class="list-tabs chips" id="list-tabs" role="group" aria-label="リストの切り替え"></div>
       <p class="conditions" id="conditions"></p>
 
+      <section class="builder" id="builder" aria-labelledby="builder-title">
+        <h2 id="builder-title" class="sr-only">条件を変えてみる</h2>
+        <p class="builder-sentence">
+          このリストのうち、従業員が
+          <select id="b-employees" aria-label="従業員数の条件">
+            <option value="0">何人でも</option>
+            <option value="10">10人以上</option>
+            <option value="30">30人以上</option>
+            <option value="50">50人以上</option>
+            <option value="80">80人以上</option>
+          </select>
+          で、設立が
+          <select id="b-founded" aria-label="設立年の条件">
+            <option value="0">いつでも</option>
+            <option value="2005">2005年以降</option>
+            <option value="2015">2015年以降</option>
+            <option value="2020">2020年以降</option>
+          </select>
+          、業種が
+          <select id="industry" aria-label="業種の条件"><option value="">すべて</option></select>
+          の会社は
+        </p>
+        <p class="builder-count" aria-live="polite"><span id="b-count">0</span><small>社</small></p>
+        <p class="builder-note">条件を変えると、その場で絞り込みます。サンプルのリストの中から選ぶデモで、通信は行いません。</p>
+      </section>
+
       <section class="tiles" aria-label="このリストのまとめ">
         <div class="tile"><span class="tile-label">掲載企業</span><span class="tile-value" id="tile-total">–</span></div>
         <div class="tile"><span class="tile-label">今回の新着</span><span class="tile-value" id="tile-new">–</span></div>
@@ -40,7 +70,6 @@
 
       <section class="filters" aria-label="絞り込みと並べ替え">
         <input class="search" id="search" type="search" placeholder="法人名・所在地・事業内容で検索" aria-label="法人名・所在地・事業内容で検索">
-        <label><span>業種</span><select id="industry"><option value="">すべて</option></select></label>
         <label><span>並び順</span>
           <select id="sort">
             <option value="added">追加日が新しい順</option>
@@ -86,5 +115,6 @@
   </footer>
 
   <script src="app.js"></script>
+  <script src="demo.js"></script>
 </body>
 </html>

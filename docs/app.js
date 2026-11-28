@@ -2,7 +2,8 @@
 (function () {
   "use strict";
 
-  var state = { index: null, list: null, companies: [], query: "", industry: "", sort: "added", onlyNew: false };
+  var state = { index: null, list: null, companies: [], query: "", industry: "", sort: "added", onlyNew: false,
+    minEmployees: 0, foundedFrom: 0 };
 
   function parseCsv(text) {
     var rows = [];
@@ -126,6 +127,8 @@
     var query = state.query.trim().toLowerCase();
     return state.companies.filter(function (c) {
       if (state.onlyNew && !c.isNew) return false;
+      if (state.minEmployees && (c.employees === null || c.employees < state.minEmployees)) return false;
+      if (state.foundedFrom && (!c.founded || Number(c.founded.slice(0, 4)) < state.foundedFrom)) return false;
       if (state.industry && c.industry.split("・").indexOf(state.industry) === -1) return false;
       if (!query) return true;
       return (c.name + " " + c.location + " " + c.summary).toLowerCase().indexOf(query) !== -1;
@@ -140,6 +143,7 @@
     document.getElementById("shown").textContent =
       shown.length.toLocaleString("ja-JP") + "社を表示中(全 " + state.companies.length.toLocaleString("ja-JP") + "社)";
     document.getElementById("empty").hidden = shown.length > 0;
+    document.dispatchEvent(new CustomEvent("list:changed", { detail: { shown: shown.length, total: state.companies.length } }));
     document.querySelector(".table-wrap").hidden = shown.length === 0;
   }
 
@@ -253,6 +257,12 @@
     tabs.hidden = lists.length < 2;
     document.getElementById("content").hidden = false;
     bindControls();
-    return selectList(lists[0]);
+    // 条件を変えるデモ用の入口
+    window.ListApp = {
+      setFilter: function (key, value) { state[key] = value; render(); }
+    };
+    return selectList(lists[0]).then(function () {
+      document.dispatchEvent(new CustomEvent("app:ready"));
+    });
   }).catch(showError);
 })();

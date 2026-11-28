@@ -1,0 +1,81 @@
+/* 見た目の題材:会社名簿。見出しタブの付いた帳面と、地図に刺すピン */
+:root {
+  --bg: #f1effa;
+  --surface: #ffffff;
+  --ink: #25215e;
+  --muted: #625f8a;
+  --line: #d6d1ee;
+  --accent: #25215e;
+  --accent-soft: #e4e0fa;
+  --pin: #ff5a5f;
+  --mint: #12a594;
+  --warn-bg: #ffe6e6;
+  --warn-ink: #9c1f26;
+  color-scheme: light;
+}
+
+body { font-family: "IBM Plex Sans JP", "Hiragino Sans", "Yu Gothic", Meiryo, sans-serif; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.book-head { padding: 28px 0 8px; }
+.book-head h1 { margin: 0; font-size: 1.6rem; font-weight: 700; }
+.book-head h1::before {
+  content: "";
+  display: inline-block;
+  width: 0.7em; height: 0.7em; margin-right: 0.45em;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg) translateY(-0.1em);
+  background: var(--pin);
+}
+.book-head .updated { margin: 6px 0 0; color: var(--muted); font-size: 0.85rem; }
+
+main.wrap { padding-top: 12px; }
+.banner { background: var(--accent-soft); border-radius: 14px; color: var(--ink); }
+
+/* リストの切り替えは、帳面の見出しタブ */
+.list-tabs { gap: 4px; margin-bottom: 0; padding-left: 8px; }
+.list-tabs .chip {
+  border-radius: 12px 12px 0 0; border: 0;
+  background: var(--line); color: var(--muted);
+  padding: 10px 16px; min-height: 44px;
+}
+.list-tabs .chip[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.conditions { background: var(--ink); color: #cfcaf5; margin: 0; padding: 8px 16px; border-radius: 0 12px 0 0; font-size: 0.8rem; }
+
+/* 条件文:文章の中の下線部を選びかえる */
+.builder { background: var(--ink); color: #fff; padding: 22px 20px 20px; border-radius: 0 0 20px 20px; margin-bottom: 18px; }
+.builder-sentence { margin: 0; font-size: 1.25rem; line-height: 2.3; font-weight: 500; }
+.builder-sentence select {
+  font: inherit; font-weight: 700;
+  min-height: 44px; max-width: 100%;
+  background: transparent; color: #ffd9da;
+  border: 0; border-bottom: 3px solid var(--pin); border-radius: 0;
+  padding: 0 4px; cursor: pointer;
+}
+.builder-sentence select option { color: var(--ink); background: #fff; }
+.builder-sentence select:focus-visible { outline: 3px solid var(--pin); outline-offset: 3px; }
+.builder-count { margin: 6px 0 0; font-family: "Space Grotesk", "IBM Plex Sans JP", sans-serif; font-weight: 700; font-size: 4.2rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.builder-count small { font-family: "IBM Plex Sans JP", sans-serif; font-size: 1.3rem; margin-left: 6px; }
+.builder-note { margin: 10px 0 0; font-size: 0.78rem; color: #b9b3ea; }
+@media (max-width: 520px) { .builder-sentence { font-size: 1.05rem; } .builder-count { font-size: 3.2rem; } }
+
+.tile { border-radius: 14px; border: 0; background: var(--surface); }
+.tile-value { font-family: "Space Grotesk", sans-serif; font-weight: 700; color: var(--ink); }
+.tile-value small { font-family: "IBM Plex Sans JP", sans-serif; }
+
+.search { border-radius: 999px; border: 2px solid var(--line); padding: 0 18px; }
+.search:focus-visible { outline-color: var(--pin); }
+@media (min-width: 760px) { .filters { grid-template-columns: minmax(0, 1fr) auto auto; } }
+.chip, .button, select { border-color: var(--line); }
+.chip[aria-pressed="true"] { background: var(--pin); border-color: var(--pin); color: #fff; }
+.button { color: var(--ink); border: 2px solid var(--ink); }
+
+.table-wrap { border-radius: 16px; border: 0; }
+thead th { background: var(--accent-soft); color: var(--ink); font-weight: 700; }
+tbody tr:hover td { background: #faf9ff; }
+.company-name { color: var(--ink); }
+.company-links a { color: var(--mint); font-weight: 700; }
+.badge-new { background: var(--pin); border-radius: 999px 999px 999px 0; }
+@media (max-width: 759px) { tbody tr { border-radius: 16px; border: 0; border-left: 6px solid var(--ink); } }
+
+.site-footer { border-top-color: var(--line); }
