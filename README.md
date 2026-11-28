@@ -181,8 +181,8 @@ pytest
 
 「自社の営業エリアと業種でリストを作りたい」「補助金の採択や認定の情報も条件に入れたい」「顧客管理ツールに自動で登録したい」といったご相談を承ります。
 
-- 連絡先: `(ここに連絡先を記載)`
-- クラウドソーシングのプロフィール: `(ここにURLを記載)`
+- 連絡先: [info@neloqir.com](mailto:info@neloqir.com)
+- ほかの作品: [https://neloqir-dev.github.io/](https://neloqir-dev.github.io/)
 
 ## ライセンス
 
