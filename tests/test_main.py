@@ -157,3 +157,28 @@ def test_send_formats_and_failure_handling():
                   post_json=post_json, sleep=lambda _: None)
     assert failed == ["Slack"]
     assert sent[0]["content"].startswith("あ" * DISCORD_LIMIT) and len(sent[0]["content"]) < 2000
+
+
+def test_lists_are_pushed_to_the_spreadsheet_when_configured(tmp_path, monkeypatch):
+    sent = []
+    monkeypatch.setenv("SHEETS_WEBHOOK_URL", "https://script.example/exec")
+    monkeypatch.setenv("SHEETS_TOKEN", "TOKEN")
+    monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
+    monkeypatch.delenv("DISCORD_WEBHOOK_URL", raising=False)
+    monkeypatch.setattr(app.sheets, "http_post_json", lambda url, payload: sent.append(payload) or {"ok": True})
+
+    assert app.main(["--source", "sample", "--data-dir", str(tmp_path), "--today", "2026-11-23"]) == 0
+
+    tabs = sent[-1]["tabs"]
+    assert [t["name"] for t in tabs] == [
+        "【サンプル】東京都の情報通信業(従業員10〜100人)",
+        "【サンプル】大阪府の食品関連(製造・卸売)",
+    ]
+    header, first = tabs[0]["rows"][0], tabs[0]["rows"][1]
+    assert header == app.SHEET_HEADER
+    assert len(tabs[0]["rows"]) - 1 == len(read_list(tmp_path / "lists" / "tokyo-it.csv"))
+    assert first[-1] == "2026-11-23" and isinstance(first[7], int)  # 新しく追加された会社が上、数は数のまま
+
+    sent.clear()
+    sample_run(tmp_path, "2026-11-30")  # --dry-run では送らない
+    assert sent == []

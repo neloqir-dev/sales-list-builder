@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import gbizinfo, notify, sample_source
+from . import gbizinfo, notify, sample_source, sheets
 from .builder import Budget, Result, build
 from .companies import read_cache, read_list, write_cache, write_list
 from .config import load_lists
@@ -70,6 +70,23 @@ def make_pause(sleep=time.sleep):
             sleep(REQUEST_INTERVAL_SECONDS)
 
     return pause
+
+
+SHEET_HEADER = ["法人番号", "法人名", "所在地", "業種", "事業概要", "設立", "資本金", "従業員数", "Webサイト", "追加日"]
+
+
+def sheet_tab(result: Result) -> dict:
+    """スプレッドシートに書き出す内容:1つのリストを1枚のシートにする(新しく追加された会社が上)。"""
+    companies = sorted(result.companies, key=lambda c: c.name)
+    companies.sort(key=lambda c: result.added.get(c.corporate_number, ""), reverse=True)
+    blank = lambda v: "" if v is None else v  # noqa: E731
+    return sheets.tab(
+        result.spec.name,
+        SHEET_HEADER,
+        [[c.corporate_number, c.name, c.location, "・".join(c.industries), c.summary, c.founded,
+          blank(c.capital), blank(c.employees), c.url, result.added.get(c.corporate_number, "")]
+         for c in companies],
+    )
 
 
 def run(args: argparse.Namespace) -> int:
@@ -163,12 +180,16 @@ def run(args: argparse.Namespace) -> int:
             discord_url=os.environ.get("DISCORD_WEBHOOK_URL", ""),
         )
 
+    # スプレッドシートへの書き出し(設定してある場合だけ)。確認のみの実行では送らない
+    if results and not args.dry_run and sheets.push_if_configured([sheet_tab(r) for r in results]):
+        notify_failed.append("スプレッドシート")
+
     pending = sum(r.pending for r in results)
     memo = []
     if pending:
         memo.append(f"未調査 {pending}社(次回以降に調べます)")
     if notify_failed:
-        memo.append("通知失敗: " + "・".join(notify_failed))
+        memo.append("送信失敗: " + "・".join(notify_failed))
     append_run_log(
         data_dir / "run_log.csv",
         {
