@@ -124,3 +124,10 @@ test("画面が使う部品が、ページにそろっている", () => {
   const js = fs.readFileSync(path.join(__dirname, "../../docs/app.js"), "utf8");
   for (const m of js.matchAll(/\$\("([a-z-]+)"\)/g)) assert.ok(html.includes(`id="${m[1]}"`), m[1]);
 });
+
+test("業種の名前に「・」が入っていても、1つの業種として扱う", () => {
+  assert.deepEqual(Logic.splitIndustries("製造業・卸売業、小売業"), ["製造業", "卸売業、小売業"]);
+  assert.deepEqual(Logic.splitIndustries("学術研究、専門・技術サービス業・情報通信業"), ["学術研究、専門・技術サービス業", "情報通信業"]);
+  assert.deepEqual(Logic.splitIndustries("電気・ガス・熱供給・水道業"), ["電気・ガス・熱供給・水道業"]);
+  assert.deepEqual(Logic.splitIndustries(""), []);
+});

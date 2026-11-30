@@ -102,7 +102,7 @@ main.wrap { padding-bottom: 3rem; }
 .facet summary::-webkit-details-marker { display: none; }
 .facet summary::after { content: ""; width: 0.5rem; height: 0.5rem; border-right: 2px solid var(--ink); border-bottom: 2px solid var(--ink); transform: rotate(45deg) translateY(-0.15rem); }
 .facet[open] summary::after { transform: rotate(-135deg) translateY(-0.15rem); }
-.chosen { margin: 0 auto 0 0.6rem; padding: 0 0.4rem; background: var(--pin-pale); color: #a3262b; font-size: 0.6875rem; font-weight: 500; }
+.chosen { margin: 0 auto 0 0.6rem; padding: 0 0.4rem; background: var(--pin-pale); color: #a3262b; font-size: 0.75rem; font-weight: 500; }
 .facet[open] { padding-bottom: 0.5rem; }
 
 .check { display: flex; align-items: center; gap: 0.6rem; min-height: 2.25rem; font-size: 0.9375rem; cursor: pointer; }
@@ -178,7 +178,7 @@ td.col-number, td.col-added { font-family: var(--num); white-space: nowrap; }
 .name:hover .name-text { text-decoration-color: var(--ink); }
 .name::before { content: "+"; display: grid; place-items: center; flex: none; width: 1.25rem; height: 1.25rem; border: 1px solid var(--ink); font-family: var(--num); font-size: 0.875rem; font-weight: 500; line-height: 1; }
 .name[aria-expanded="true"]::before { content: "−"; background: var(--ink); color: #fff; }
-.new { padding: 0 0.4rem; border-radius: 999px 999px 999px 0; background: var(--pin); color: #fff; font-size: 0.6875rem; font-weight: 700; }
+.new { padding: 0 0.4rem; border-radius: 999px 999px 999px 0; background: var(--pin); color: #fff; font-size: 0.75rem; font-weight: 700; }
 .summary { display: block; margin-left: 1.75rem; font-size: 0.8125rem; color: var(--muted); }
 
 .detail-row td { padding: 0 0.75rem 1rem 2.5rem; background: var(--tint); }
@@ -279,4 +279,10 @@ td.col-number, td.col-added { font-family: var(--num); white-space: nowrap; }
   .pager { justify-content: center; }
   .save > .button, .save > .button-plain { flex: 1 1 100%; }
   .log-list li { grid-template-columns: 1fr; gap: 0; }
+}
+
+/* スマートフォンでは、押す部品・入力欄の高さを44px以上にそろえる */
+@media (max-width: 48rem) {
+  button, select, a.button,
+  input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]) { min-height: 2.75rem; }
 }

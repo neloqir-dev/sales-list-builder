@@ -41,7 +41,7 @@
         number: item["法人番号"],
         name: item["法人名"],
         location: item["所在地"],
-        industries: item["業種"] ? item["業種"].split("・") : [],
+        industries: splitIndustries(item["業種"]),
         summary: item["事業概要"],
         founded: item["設立"],
         capital: item["資本金"] === "" ? null : Number(item["資本金"]),
@@ -139,6 +139,17 @@
       out.ind[name] = baseInd.filter(function (c) { return c.industries.indexOf(name) !== -1; }).length;
     });
     return out;
+  }
+
+  // 業種の欄は「・」でつないである。名前そのものに「・」が入る業種は、切らずに1つとして扱う
+  var DOTTED_INDUSTRIES = ["電気・ガス・熱供給・水道業", "学術研究、専門・技術サービス業"];
+  function splitIndustries(text) {
+    if (!text) return [];
+    var kept = String(text);
+    DOTTED_INDUSTRIES.forEach(function (name, i) { kept = kept.split(name).join("\u0000" + i + "\u0000"); });
+    return kept.split("・").map(function (part) {
+      return part.replace(/\u0000(\d+)\u0000/g, function (_, i) { return DOTTED_INDUSTRIES[Number(i)]; });
+    }).filter(function (part) { return part !== ""; });
   }
 
   function industries(companies) {
@@ -295,7 +306,7 @@
   return {
     FACETS: FACETS, COLUMNS: COLUMNS,
     toCompanies: toCompanies, emptyFilters: emptyFilters, filterCompanies: filterCompanies,
-    facetCounts: facetCounts, industries: industries, activeChips: activeChips, removeChip: removeChip,
+    facetCounts: facetCounts, industries: industries, splitIndustries: splitIndustries, activeChips: activeChips, removeChip: removeChip,
     relaxations: relaxations, sortCompanies: sortCompanies, paginate: paginate,
     additions: additions, latestDate: latestDate, money: money, toCsv: toCsv,
     toQuery: toQuery, fromQuery: fromQuery
