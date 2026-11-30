@@ -1,82 +1,24 @@
-// 一覧画面:data/lists.json と、リストごとのCSVを読み込んで表示する
+// 一覧画面:data/lists.json と、リストごとのCSVを読み込んで表示する。
+// 絞り込みと並べ替えの中身は logic.js にあり、ここは表示と操作だけを受け持つ。
 (function () {
   "use strict";
+  var Logic = window.ListLogic;
 
-  var state = { index: null, list: null, companies: [], query: "", industry: "", sort: "added", onlyNew: false,
-    minEmployees: 0, foundedFrom: 0 };
+  var state = {
+    index: {}, lists: [], list: null, companies: [], latest: "",
+    filters: Logic.emptyFilters(), sort: "added", size: 20, page: 1,
+    columns: Logic.COLUMNS.filter(function (c) { return c.on; }).map(function (c) { return c.key; }),
+    open: null
+  };
 
-  function parseCsv(text) {
-    var rows = [];
-    var row = [];
-    var field = "";
-    var quoted = false;
-    for (var i = 0; i < text.length; i++) {
-      var c = text[i];
-      if (quoted) {
-        if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
-        else if (c === '"') { quoted = false; }
-        else { field += c; }
-      } else if (c === '"') {
-        quoted = true;
-      } else if (c === ",") {
-        row.push(field); field = "";
-      } else if (c === "\n" || c === "\r") {
-        if (c === "\r" && text[i + 1] === "\n") i++;
-        row.push(field); field = "";
-        if (row.length > 1 || row[0] !== "") rows.push(row);
-        row = [];
-      } else {
-        field += c;
-      }
-    }
-    if (field !== "" || row.length) { row.push(field); rows.push(row); }
-    return rows;
-  }
-
-  function toCompanies(text, list) {
-    var rows = parseCsv(text.replace(/^﻿/, ""));
-    var head = rows.shift() || [];
-    return rows.map(function (r) {
-      var item = {};
-      head.forEach(function (name, i) { item[name] = r[i] || ""; });
-      return {
-        number: item["法人番号"],
-        name: item["法人名"],
-        location: item["所在地"],
-        industry: item["業種"],
-        summary: item["事業概要"],
-        founded: item["設立"],
-        capital: item["資本金"] === "" ? null : Number(item["資本金"]),
-        employees: item["従業員数"] === "" ? null : Number(item["従業員数"]),
-        url: item["Webサイト"],
-        added: item["追加日"],
-        detail: item["詳細ページ"],
-        isNew: list.new_count > 0 && item["追加日"] === state.index.today
-      };
-    });
-  }
-
+  function $(id) { return document.getElementById(id); }
   function el(tag, className, text) {
     var node = document.createElement(tag);
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
   }
-
   function isSafeUrl(url) { return /^https?:\/\//.test(url); }
-
-  function money(value) {
-    if (value === null) return "";
-    if (value >= 100000000) return (Math.round(value / 10000000) / 10).toLocaleString("ja-JP") + "億円";
-    if (value >= 10000) return Math.round(value / 10000).toLocaleString("ja-JP") + "万円";
-    return value.toLocaleString("ja-JP") + "円";
-  }
-
-  function shortDate(iso) {
-    var p = iso.split("-");
-    return p.length === 3 ? Number(p[1]) + "/" + Number(p[2]) : iso;
-  }
-
   function link(text, url) {
     var a = el("a", "", text);
     a.href = url;
@@ -84,140 +26,392 @@
     a.rel = "noopener noreferrer";
     return a;
   }
+  function shortDate(iso) {
+    if (!iso) return "—";
+    var p = iso.split("-");
+    return p.length === 3 ? p[0] + "/" + Number(p[1]) + "/" + Number(p[2]) : iso;
+  }
+  function isNew(company) { return state.list.new_count > 0 && company.added === state.latest; }
+  function isFirstRun() { return Logic.additions(state.companies).length <= 1; }
 
-  function cell(text, label, className) {
-    var td = el("td", className || "", text);
-    if (!text) td.classList.add("is-empty");
-    td.setAttribute("data-label", label);
-    return td;
+  // ---------- 条件の欄 ----------
+  function toggle(list, id) {
+    var i = list.indexOf(id);
+    if (i === -1) list.push(id); else list.splice(i, 1);
   }
 
-  function buildRow(company) {
-    var tr = document.createElement("tr");
+  function renderFacets() {
+    var counts = Logic.facetCounts(state.companies, state.filters, state.latest);
+    var box = $("facet-groups");
+    var opened = {};
+    Array.prototype.forEach.call(box.querySelectorAll("details"), function (d) { opened[d.dataset.key] = d.open; });
+    box.textContent = "";
 
-    var main = document.createElement("td");
-    var name = el("div", "company-name", company.name);
-    if (company.isNew) name.appendChild(el("span", "badge badge-new", "新着"));
-    main.appendChild(name);
-    if (company.summary) main.appendChild(el("div", "summary", company.summary));
-    var links = el("div", "company-links");
-    if (isSafeUrl(company.url)) links.appendChild(link("Webサイト", company.url));
-    if (isSafeUrl(company.detail)) links.appendChild(link("Gビズインフォで見る", company.detail));
-    if (links.children.length) main.appendChild(links);
-    tr.appendChild(main);
+    var groups = Logic.FACETS.map(function (f) {
+      return { key: f.key, label: f.label, options: f.options.map(function (o) { return { id: o.id, label: o.label }; }) };
+    });
+    groups.push({ key: "ind", label: "業種", options: Logic.industries(state.companies).map(function (name) { return { id: name, label: name }; }) });
 
-    tr.appendChild(cell(company.location, "所在地"));
-    tr.appendChild(cell(company.industry, "業種"));
-    tr.appendChild(cell(company.founded ? company.founded.slice(0, 4) + "年" : "", "設立", "num"));
-    tr.appendChild(cell(money(company.capital), "資本金", "num"));
-    tr.appendChild(cell(company.employees === null ? "" : company.employees.toLocaleString("ja-JP") + "人", "従業員数", "num"));
-    tr.appendChild(cell(shortDate(company.added), "追加日", "num"));
+    groups.forEach(function (group) {
+      var details = el("details", "facet");
+      details.dataset.key = group.key;
+      details.open = opened[group.key] === undefined ? true : opened[group.key];
+      var summary = el("summary", "", group.label);
+      var chosen = state.filters[group.key].length;
+      if (chosen) summary.appendChild(el("span", "chosen", chosen + "件選択"));
+      details.appendChild(summary);
+      group.options.forEach(function (option) {
+        var n = counts[group.key][option.id] || 0;
+        var checked = state.filters[group.key].indexOf(option.id) !== -1;
+        var label = el("label", "check" + (n === 0 && !checked ? " is-zero" : ""));
+        var input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = checked;
+        input.addEventListener("change", function () {
+          toggle(state.filters[group.key], option.id);
+          state.page = 1;
+          update();
+        });
+        label.appendChild(input);
+        label.appendChild(el("span", "", option.label));
+        label.appendChild(el("span", "n", String(n)));
+        details.appendChild(label);
+      });
+      box.appendChild(details);
+    });
+
+    $("only-new").checked = state.filters.onlyNew;
+    $("count-new").textContent = String(Logic.filterCompanies(state.companies, state.filters, state.latest, "onlyNew")
+      .filter(function (c) { return c.added === state.latest; }).length);
+    document.querySelector(".only-new").hidden = isFirstRun();
+  }
+
+  // ---------- いまの条件を、文と札で見せる ----------
+  function renderSentence(total) {
+    var parts = [];
+    Logic.FACETS.forEach(function (f) {
+      var labels = f.options.filter(function (o) { return state.filters[f.key].indexOf(o.id) !== -1; }).map(function (o) { return o.label; });
+      if (labels.length) parts.push(f.label + "が " + labels.join("・"));
+    });
+    if (state.filters.ind.length) parts.push("業種が " + state.filters.ind.join("・"));
+    if (state.filters.q.trim()) parts.push("「" + state.filters.q.trim() + "」を含む");
+    if (state.filters.onlyNew) parts.push("今回新しく加わった");
+
+    var text = $("sentence-text");
+    text.textContent = "";
+    text.appendChild(el("span", "sentence-list", state.list.name));
+    text.appendChild(document.createTextNode(parts.length ? " のうち、" : " の会社は"));
+    parts.forEach(function (part, i) {
+      text.appendChild(el("b", "", part));
+      text.appendChild(document.createTextNode(i < parts.length - 1 ? "、" : " の会社は"));
+    });
+    $("count").textContent = total.toLocaleString("ja-JP");
+    $("sentence-base").textContent = "リスト全体は " + state.companies.length + "社。" +
+      (state.list.conditions ? "集めた条件: " + state.list.conditions : "") +
+      (state.list.pending ? "(詳しい情報を取得中の会社が、ほかに " + state.list.pending + "社あります)" : "");
+  }
+
+  function renderActive() {
+    var chips = Logic.activeChips(state.filters);
+    var list = $("active");
+    list.textContent = "";
+    chips.forEach(function (chip) {
+      var li = el("li");
+      var button = el("button", "chip");
+      button.type = "button";
+      button.appendChild(el("span", "", chip.label));
+      button.appendChild(el("span", "chip-x", "×"));
+      button.setAttribute("aria-label", chip.label + " の条件を外す");
+      button.addEventListener("click", function () {
+        state.filters = Logic.removeChip(state.filters, chip);
+        $("search").value = state.filters.q;
+        state.page = 1;
+        update();
+      });
+      li.appendChild(button);
+      list.appendChild(li);
+    });
+    if (chips.length) {
+      var li = el("li");
+      var clear = el("button", "link", "条件をクリア");
+      clear.type = "button";
+      clear.addEventListener("click", clearAll);
+      li.appendChild(clear);
+      list.appendChild(li);
+    }
+    list.hidden = chips.length === 0;
+    $("clear-side").hidden = chips.length === 0;
+    $("active-count").textContent = chips.length ? "(" + chips.length + ")" : "";
+  }
+
+  function clearAll() {
+    state.filters = Logic.emptyFilters();
+    $("search").value = "";
+    state.page = 1;
+    update();
+  }
+
+  // ---------- 表 ----------
+  var CELLS = {
+    location: function (c) { return c.location || "—"; },
+    industry: function (c) { return c.industries.join("・") || "—"; },
+    employees: function (c) { return c.employees === null ? "—" : c.employees.toLocaleString("ja-JP") + "人"; },
+    founded: function (c) { return c.founded ? c.founded.slice(0, 4) + "年" : "—"; },
+    capital: function (c) { return Logic.money(c.capital); },
+    number: function (c) { return c.number || "—"; },
+    added: function (c) { return shortDate(c.added); }
+  };
+  var NUMERIC = { employees: true, founded: true, capital: true };
+
+  function visibleColumns() {
+    return Logic.COLUMNS.filter(function (col) { return !col.fixed && state.columns.indexOf(col.key) !== -1; });
+  }
+
+  function buildDetail(company, span) {
+    var tr = el("tr", "detail-row");
+    var td = el("td");
+    td.colSpan = span;
+    var dl = el("dl", "detail");
+    var source = state.index.mode === "gbizinfo" ? "gBizINFO" : "gBizINFO(見本のため架空の値)";
+    var site = el("span", "", "—");
+    if (isSafeUrl(company.url)) { site = link(company.url, company.url); }
+    [
+      ["法人番号", company.number || "—", "国税庁が法人ごとに付ける13桁の番号"],
+      ["所在地", company.location || "—", ""],
+      ["業種", company.industries.join("・") || "—", ""],
+      ["事業の内容", company.summary || "—", ""],
+      ["設立", company.founded ? shortDate(company.founded) : "—", ""],
+      ["資本金", Logic.money(company.capital), ""],
+      ["従業員数", company.employees === null ? "—" : company.employees.toLocaleString("ja-JP") + "人", "取得元に届け出のある人数"],
+      ["Webサイト", site, ""],
+      ["リストに加わった日", shortDate(company.added), isNew(company) ? "今回の更新で加わりました" : ""]
+    ].forEach(function (item) {
+      var div = el("div");
+      div.appendChild(el("dt", "", item[0]));
+      var dd = el("dd");
+      if (item[1] && item[1].nodeType) dd.appendChild(item[1]); else dd.textContent = item[1];
+      if (item[2]) dd.appendChild(el("small", "", item[2]));
+      div.appendChild(dd);
+      dl.appendChild(div);
+    });
+    td.appendChild(dl);
+    var note = el("p", "detail-source", "出典: " + source + " / 取得日: " + (state.index.updated_at || "").slice(0, 10) + "。「—」は、取得元に記載のない項目です。");
+    if (isSafeUrl(company.detail)) {
+      note.appendChild(document.createTextNode(" "));
+      note.appendChild(link("gBizINFOでこの会社を見る", company.detail));
+    }
+    td.appendChild(note);
+    tr.appendChild(td);
     return tr;
   }
 
-  var sorters = {
-    added: function (a, b) { return b.added.localeCompare(a.added) || a.name.localeCompare(b.name, "ja"); },
-    founded: function (a, b) { return b.founded.localeCompare(a.founded); },
-    employees: function (a, b) { return (b.employees === null ? -1 : b.employees) - (a.employees === null ? -1 : a.employees); },
-    capital: function (a, b) { return (b.capital === null ? -1 : b.capital) - (a.capital === null ? -1 : a.capital); },
-    name: function (a, b) { return a.name.localeCompare(b.name, "ja"); }
-  };
+  function renderTable(pageData) {
+    var columns = visibleColumns();
+    var head = $("thead");
+    head.textContent = "";
+    var hr = el("tr");
+    hr.appendChild(el("th", "", "法人名")).scope = "col";
+    columns.forEach(function (col) {
+      var th = el("th", "col-" + col.key + (NUMERIC[col.key] ? " num" : ""), col.label);
+      th.scope = "col";
+      hr.appendChild(th);
+    });
+    head.appendChild(hr);
 
-  function visibleCompanies() {
-    var query = state.query.trim().toLowerCase();
-    return state.companies.filter(function (c) {
-      if (state.onlyNew && !c.isNew) return false;
-      if (state.minEmployees && (c.employees === null || c.employees < state.minEmployees)) return false;
-      if (state.foundedFrom && (!c.founded || Number(c.founded.slice(0, 4)) < state.foundedFrom)) return false;
-      if (state.industry && c.industry.split("・").indexOf(state.industry) === -1) return false;
-      if (!query) return true;
-      return (c.name + " " + c.location + " " + c.summary).toLowerCase().indexOf(query) !== -1;
-    }).sort(sorters[state.sort]);
-  }
-
-  function render() {
-    var body = document.getElementById("rows");
+    var body = $("rows");
     body.textContent = "";
-    var shown = visibleCompanies();
-    shown.forEach(function (company) { body.appendChild(buildRow(company)); });
-    document.getElementById("shown").textContent =
-      shown.length.toLocaleString("ja-JP") + "社を表示中(全 " + state.companies.length.toLocaleString("ja-JP") + "社)";
-    document.getElementById("empty").hidden = shown.length > 0;
-    document.dispatchEvent(new CustomEvent("list:changed", { detail: { shown: shown.length, total: state.companies.length } }));
-    document.querySelector(".table-wrap").hidden = shown.length === 0;
-  }
-
-  function setTile(id, count, unit) {
-    var node = document.getElementById(id);
-    node.textContent = String(count);
-    node.appendChild(el("small", "", unit));
-  }
-
-  function fillIndustries() {
-    var select = document.getElementById("industry");
-    var names = {};
-    state.companies.forEach(function (c) {
-      c.industry.split("・").forEach(function (name) { if (name) names[name] = true; });
+    pageData.items.forEach(function (company) {
+      var open = state.open === company.number;
+      var tr = el("tr", "company" + (open ? " is-open" : ""));
+      var th = el("th");
+      th.scope = "row";
+      var button = el("button", "name");
+      button.type = "button";
+      button.setAttribute("aria-expanded", String(open));
+      button.appendChild(el("span", "name-text", company.name));
+      if (isNew(company)) button.appendChild(el("span", "new", "新着"));
+      button.addEventListener("click", function () {
+        state.open = open ? null : company.number;
+        renderTable(pageData);
+      });
+      th.appendChild(button);
+      th.appendChild(el("span", "summary", company.summary));
+      tr.appendChild(th);
+      columns.forEach(function (col) {
+        var td = el("td", "col-" + col.key + (NUMERIC[col.key] ? " num" : ""), CELLS[col.key](company));
+        td.dataset.label = col.label;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+      if (open) body.appendChild(buildDetail(company, columns.length + 1));
     });
-    select.textContent = "";
-    select.appendChild(new Option("すべて", ""));
-    Object.keys(names).sort().forEach(function (name) { select.appendChild(new Option(name, name)); });
-    state.industry = "";
+    $("table").hidden = pageData.total === 0;
   }
 
-  function selectList(list) {
+  function renderPager(pageData) {
+    var box = $("pager-buttons");
+    box.textContent = "";
+    $("pager").hidden = pageData.total === 0;
+    $("size").value = String(state.size);
+    if (pageData.pages <= 1) return;
+    var add = function (label, page, current, disabled) {
+      var b = el("button", current ? "is-current" : "", label);
+      b.type = "button";
+      b.disabled = !!disabled;
+      if (current) b.setAttribute("aria-current", "page");
+      b.addEventListener("click", function () {
+        state.page = page;
+        state.open = null;
+        update();
+        $("results-title").scrollIntoView({ block: "start" });
+      });
+      box.appendChild(b);
+    };
+    add("前へ", pageData.page - 1, false, pageData.page === 1);
+    for (var p = 1; p <= pageData.pages; p++) add(String(p), p, p === pageData.page);
+    add("次へ", pageData.page + 1, false, pageData.page === pageData.pages);
+  }
+
+  function renderNone(total) {
+    $("none").hidden = total > 0;
+    if (total > 0) return;
+    var list = $("none-list");
+    list.textContent = "";
+    var options = Logic.relaxations(state.companies, state.filters, state.latest);
+    $("none-lead").hidden = options.length === 0;
+    options.slice(0, 5).forEach(function (item) {
+      var li = el("li");
+      var b = el("button", "link", "「" + item.chip.label + "」を外す");
+      b.type = "button";
+      b.addEventListener("click", function () {
+        state.filters = Logic.removeChip(state.filters, item.chip);
+        $("search").value = state.filters.q;
+        update();
+      });
+      li.appendChild(b);
+      li.appendChild(document.createTextNode(" → " + item.count + "社"));
+      list.appendChild(li);
+    });
+  }
+
+  function renderColumns() {
+    var box = $("columns");
+    box.textContent = "";
+    Logic.COLUMNS.forEach(function (col) {
+      if (col.fixed) return;
+      var label = el("label", "check");
+      var input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = state.columns.indexOf(col.key) !== -1;
+      input.addEventListener("change", function () { toggle(state.columns, col.key); update(); });
+      label.appendChild(input);
+      label.appendChild(el("span", "", col.label));
+      box.appendChild(label);
+    });
+  }
+
+  function renderLog() {
+    var list = $("log-list");
+    list.textContent = "";
+    Logic.additions(state.companies).slice(0, 6).forEach(function (entry) {
+      var li = el("li");
+      li.appendChild(el("time", "", shortDate(entry.date)));
+      var body = el("div");
+      if (entry.first) {
+        body.appendChild(el("p", "log-what", "リストを作成(" + entry.companies.length + "社)"));
+      } else {
+        body.appendChild(el("p", "log-what", entry.companies.length + "社が加わりました"));
+        body.appendChild(el("p", "log-names", entry.companies.map(function (c) { return c.name; }).join("、")));
+      }
+      li.appendChild(body);
+      list.appendChild(li);
+    });
+  }
+
+  function shown() {
+    return Logic.sortCompanies(Logic.filterCompanies(state.companies, state.filters, state.latest), state.sort);
+  }
+
+  // 条件が変わるたびに、数・札・表・URLをまとめて作り直す(数え上げの演出はしない。数はすぐに一致させる)
+  function update() {
+    var all = shown();
+    var pageData = Logic.paginate(all, state.page, state.size);
+    state.page = pageData.page;
+    renderSentence(all.length);
+    $("total").textContent = all.length.toLocaleString("ja-JP") + "社";
+    $("range").textContent = all.length ? "中 " + pageData.from + "〜" + pageData.to + "社を表示" : "";
+    renderFacets();
+    renderActive();
+    renderColumns();
+    renderTable(pageData);
+    renderPager(pageData);
+    renderNone(all.length);
+    var query = Logic.toQuery({ list: state.list.id, filters: state.filters, sort: state.sort, size: state.size, page: state.page });
+    history.replaceState(null, "", location.pathname + (query ? "?" + query : ""));
+  }
+
+  function download(name, text) {
+    var url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function selectList(list, keep) {
     state.list = list;
-    document.querySelectorAll("#list-tabs .chip").forEach(function (chip) {
-      chip.setAttribute("aria-pressed", String(chip.dataset.id === list.id));
+    Array.prototype.forEach.call($("list-tabs").children, function (tab) {
+      tab.setAttribute("aria-pressed", String(tab.dataset.id === list.id));
     });
-    document.getElementById("conditions").textContent = "条件: " + list.conditions;
-    var download = document.getElementById("download");
-    download.href = "data/" + list.file;
-    download.setAttribute("download", list.id + ".csv");
-
     return fetch("data/" + list.file, { cache: "no-cache" }).then(function (r) {
       if (!r.ok) throw new Error(list.file + ": " + r.status);
       return r.text();
     }).then(function (text) {
-      state.companies = toCompanies(text, list);
-      setTile("tile-total", state.companies.length, "社");
-      setTile("tile-new", state.companies.filter(function (c) { return c.isNew; }).length, "社");
-      setTile("tile-pending", list.pending || 0, "社");
-      fillIndustries();
-      render();
-    });
+      state.companies = Logic.toCompanies(text);
+      state.latest = Logic.latestDate(state.companies);
+      if (!keep) {
+        state.filters = Logic.emptyFilters();
+        state.page = 1;
+        $("search").value = "";
+      }
+      // 別のリストの業種が条件に残っていたら外す
+      var names = Logic.industries(state.companies);
+      state.filters.ind = state.filters.ind.filter(function (name) { return names.indexOf(name) !== -1; });
+      state.open = null;
+      var link = $("download");
+      link.href = "data/" + list.file;
+      link.download = list.id + ".csv";
+      renderLog();
+      update();
+    }).catch(showError);
   }
 
   function showError(error) {
     console.error(error);
-    document.getElementById("updated").textContent = "";
-    document.getElementById("content").hidden = true;
-    document.getElementById("load-error").hidden = false;
+    $("content").hidden = true;
+    $("load-error").hidden = false;
   }
 
-  function bindControls() {
-    document.getElementById("search").addEventListener("input", function (event) {
-      state.query = event.target.value;
-      render();
-    });
-    document.getElementById("industry").addEventListener("change", function (event) {
-      state.industry = event.target.value;
-      render();
-    });
-    document.getElementById("sort").addEventListener("change", function (event) {
-      state.sort = event.target.value;
-      render();
-    });
-    document.getElementById("only-new").addEventListener("click", function (event) {
-      state.onlyNew = !state.onlyNew;
-      event.currentTarget.setAttribute("aria-pressed", String(state.onlyNew));
-      render();
+  function bind() {
+    $("search").addEventListener("input", function (event) { state.filters.q = event.target.value; state.page = 1; update(); });
+    $("sort").addEventListener("change", function (event) { state.sort = event.target.value; state.page = 1; update(); });
+    $("size").addEventListener("change", function (event) { state.size = Number(event.target.value); state.page = 1; update(); });
+    $("only-new").addEventListener("change", function (event) { state.filters.onlyNew = event.target.checked; state.page = 1; update(); });
+    $("clear-side").addEventListener("click", clearAll);
+    $("clear-none").addEventListener("click", clearAll);
+    $("facets-open").addEventListener("click", function () { document.body.classList.add("show-facets"); $("facets").scrollIntoView({ block: "start" }); });
+    $("facets-close").addEventListener("click", function () { document.body.classList.remove("show-facets"); $("results-title").scrollIntoView({ block: "start" }); });
+    $("save-shown").addEventListener("click", function () {
+      download(state.list.id + "-filtered.csv", Logic.toCsv(shown(), state.columns));
     });
   }
 
   function renderCredit(index) {
     if (index.mode !== "gbizinfo") return;
-    var credit = document.getElementById("credit");
+    var credit = $("credit");
     credit.appendChild(document.createTextNode("出典:「"));
     credit.appendChild(link("Gビズインフォ", "https://info.gbiz.go.jp/"));
     credit.appendChild(document.createTextNode("」(経済産業省)(https://info.gbiz.go.jp/)を加工して作成"));
@@ -229,40 +423,44 @@
     return r.json();
   }).then(function (index) {
     state.index = index;
-    var lists = index.lists || [];
-    if (!lists.length) {
-      document.getElementById("updated").textContent = "";
-      document.getElementById("no-data").hidden = false;
+    state.lists = index.lists || [];
+    if (!state.lists.length) {
+      $("updated").textContent = "";
+      $("no-data").hidden = false;
       return;
     }
-    document.getElementById("updated").textContent = index.updated_at ? "最終更新 " + index.updated_at + "(毎週1回更新)" : "";
-    document.getElementById("sample-banner").hidden = index.mode !== "sample";
+    $("updated").textContent = index.updated_at ? "最終更新 " + index.updated_at + "(毎週1回更新)" : "";
+    $("sample-banner").hidden = index.mode !== "sample";
     if (index.failed && index.failed.length) {
-      var banner = document.getElementById("failure-banner");
+      var banner = $("failure-banner");
       banner.textContent = "前回の更新で " + index.failed.length + "件のリストを更新できませんでした:" +
         index.failed.map(function (f) { return f.name; }).join("、");
       banner.hidden = false;
     }
     renderCredit(index);
 
-    var tabs = document.getElementById("list-tabs");
-    lists.forEach(function (list) {
-      var chip = el("button", "chip", list.name);
-      chip.type = "button";
-      chip.dataset.id = list.id;
-      chip.setAttribute("aria-pressed", "false");
-      chip.addEventListener("click", function () { selectList(list).catch(showError); });
-      tabs.appendChild(chip);
+    var tabs = $("list-tabs");
+    state.lists.forEach(function (list) {
+      var tab = el("button", "tab");
+      tab.type = "button";
+      tab.dataset.id = list.id;
+      tab.appendChild(el("span", "tab-name", list.name));
+      tab.appendChild(el("span", "tab-count", list.count + "社" + (list.new_count ? "・新着 " + list.new_count : "")));
+      tab.addEventListener("click", function () { selectList(list, false); });
+      tabs.appendChild(tab);
     });
-    tabs.hidden = lists.length < 2;
-    document.getElementById("content").hidden = false;
-    bindControls();
-    // 条件を変えるデモ用の入口
-    window.ListApp = {
-      setFilter: function (key, value) { state[key] = value; render(); }
-    };
-    return selectList(lists[0]).then(function () {
-      document.dispatchEvent(new CustomEvent("app:ready"));
-    });
+
+    // URLに条件が載っていれば、そこから始める
+    var saved = Logic.fromQuery(location.search);
+    var start = state.lists.filter(function (l) { return l.id === saved.list; })[0] || state.lists[0];
+    state.filters = saved.filters;
+    state.sort = saved.sort;
+    state.size = saved.size;
+    state.page = saved.page;
+    $("content").hidden = false;
+    $("search").value = state.filters.q;
+    $("sort").value = state.sort;
+    bind();
+    return selectList(start, true);
   }).catch(showError);
 })();

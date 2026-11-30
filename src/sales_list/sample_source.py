@@ -53,7 +53,7 @@ _PROFILES = {
             "パッケージソフトの開発と販売",
         ],
         "employees": (5, 140),
-        "count": 58,
+        "count": 150,
     },
     "osaka-food": {
         "prefecture": "大阪府",
@@ -71,7 +71,7 @@ _PROFILES = {
             "パンの製造と店舗向け卸売",
         ],
         "employees": (3, 220),
-        "count": 46,
+        "count": 110,
     },
 }
 
