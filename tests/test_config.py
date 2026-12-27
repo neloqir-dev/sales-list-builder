@@ -47,6 +47,9 @@ def test_describe_lists_the_conditions():
         ({"employees_from": 100, "employees_to": 10}, "employees_from"),
         ({"founded_from": 2020}, "両方"),
         ({"max_companies": 99999}, "max_companies"),
+        ({"industries": "製造業"}, "industries は .*かっこ"),
+        ({"industries": [1]}, "industries は .*かっこ"),
+        ({"corporate_types": "株式会社"}, "corporate_types は .*かっこ"),
     ],
 )
 def test_invalid_entries_are_rejected(changes, expected):

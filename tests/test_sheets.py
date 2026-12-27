@@ -99,3 +99,10 @@ def test_html_response_is_explained(monkeypatch):
     monkeypatch.setattr(sheets.urllib.request, "urlopen", lambda request, timeout: Response())
     with pytest.raises(SheetError, match="公開の設定"):
         sheets.http_post_json("https://script.example/exec", {"token": "T", "tabs": []})
+
+
+def test_lists_with_the_same_name_get_separate_sheets():
+    names = sheets.unique_names([("a", "同じ"), ("b", "同じ"), ("c", "別"), ("d", "x" * 95), ("e", "x" * 99)])
+    assert names["a"] == "同じ(a)" and names["b"] == "同じ(b)" and names["c"] == "別"
+    assert len(set(names.values())) == 5  # 長い名前を切りつめて同じになる場合も分ける
+    assert all(len(name) <= 100 for name in names.values())

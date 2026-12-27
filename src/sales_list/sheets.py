@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import urllib.request
+from collections import Counter
 from typing import Callable
 
 from .retry import call_with_retry, describe_error
@@ -41,6 +42,16 @@ def safe_cell(value):
 def clean_name(name: str) -> str:
     """シート名に使えない記号を除く。"""
     return re.sub(r"[\[\]*?/\\:]", " ", name).strip()[:NAME_LIMIT] or "データ"
+
+
+def unique_names(lists: list[tuple[str, str]]) -> dict[str, str]:
+    """リストの id → シート名。名前が同じになるリストには id を足し、互いに上書きしないようにする。"""
+    names = {list_id: clean_name(name) for list_id, name in lists}
+    counts = Counter(name.casefold() for name in names.values())
+    return {
+        list_id: f"{name[:50]}({list_id[:40]})" if counts[name.casefold()] > 1 else name
+        for list_id, name in names.items()
+    }
 
 
 def tab(name: str, header: list[str], rows: list[list]) -> dict:

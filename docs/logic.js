@@ -31,12 +31,15 @@
     return rows;
   }
 
+  // CSVでは、記号で始まる文字に「'」を付けてある(表計算ソフトで式として動かないように)。画面では外す
+  function plain(value) { return value.replace(/^'(?=[=+\-@\t\r\n])/, ""); }
+
   function toCompanies(text) {
     var rows = parseCsv(text.replace(/^﻿/, ""));
     var head = rows.shift() || [];
     return rows.map(function (r) {
       var item = {};
-      head.forEach(function (name, i) { item[name] = r[i] || ""; });
+      head.forEach(function (name, i) { item[name] = plain(r[i] || ""); });
       return {
         number: item["法人番号"],
         name: item["法人名"],
@@ -107,7 +110,7 @@
       var q = normalize(filters.q);
       return !q || normalize(company.name + company.location + company.summary + company.number).indexOf(q) !== -1;
     }
-    if (key === "onlyNew") return !filters.onlyNew || company.added === latest;
+    if (key === "onlyNew") return !filters.onlyNew || (!!latest && company.added === latest);
     var selected = filters[key];
     if (!selected.length) return true;
     var f = facet(key), value = f.value(company);
@@ -116,7 +119,7 @@
 
   var KEYS = ["emp", "founded", "cap", "ind", "q", "onlyNew"];
 
-  // latest は、いちばん新しい追加日(「新しく加わった会社だけ」の条件に使う)
+  // latest は、今回の更新で会社が加わった日(newDate の値。「新しく加わった会社だけ」の条件に使う)
   function filterCompanies(companies, filters, latest, skip) {
     return companies.filter(function (company) {
       return KEYS.every(function (key) { return key === skip || passes(company, filters, key, latest); });
@@ -218,18 +221,32 @@
     };
   }
 
-  // いつ、どの会社がリストに加わったか(新しい順)。最初の日は「リストを作った日」
-  function additions(companies) {
+  // いつ、どの会社がリストに加わったか(新しい順)。created はリストを作った日。分からなければ最初の日とみなす
+  function additions(companies, created) {
     var byDate = {};
     companies.forEach(function (c) { if (c.added) (byDate[c.added] = byDate[c.added] || []).push(c); });
     var dates = Object.keys(byDate).sort();
     return dates.map(function (date, index) {
-      return { date: date, first: index === 0, companies: byDate[date].sort(SORTS.name) };
+      return { date: date, first: created ? date === created : index === 0, companies: byDate[date].sort(SORTS.name) };
     }).reverse();
   }
 
   function latestDate(companies) {
     return companies.reduce(function (max, c) { return c.added > max ? c.added : max; }, "");
+  }
+
+  // 今回の更新で加わった会社の追加日。今回の新着がなければ空(前の回に加わった会社を「新しい」と言わない)
+  function newDate(list, companies) { return list.new_count > 0 ? latestDate(companies) : ""; }
+
+  // 載せていない会社があるときの、リストごとの断り書き
+  function listNotes(list) {
+    var n = function (value) { return Number(value).toLocaleString("ja-JP"); };
+    var notes = [];
+    if (list.pending) notes.push("詳しい情報を取得中の会社が、ほかに " + n(list.pending) + "社あります");
+    if (list.unavailable) notes.push("取得元から情報を取れなかった会社が " + n(list.unavailable) + "社あります");
+    if (list.searched) notes.push("検索結果が多いため、先頭の " + n(list.searched) + "社だけを調べています");
+    if (list.over_limit) notes.push("載せる数の上限をこえた " + n(list.over_limit) + "社は、載せていません");
+    return notes;
   }
 
   function money(value) {
@@ -255,7 +272,7 @@
     var cell = function (value) {
       var s = String(value == null ? "" : value);
       // 表計算ソフトで式として動かないよう、記号で始まる文字には ' を付ける
-      if (/^[=+\-@]/.test(s)) s = "'" + s;
+      if (/^[=+\-@\t\r\n]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = "'" + s;
       return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
     var lines = [columns.map(function (col) { return cell(col.label); }).join(",")];
@@ -308,7 +325,7 @@
     toCompanies: toCompanies, emptyFilters: emptyFilters, filterCompanies: filterCompanies,
     facetCounts: facetCounts, industries: industries, splitIndustries: splitIndustries, activeChips: activeChips, removeChip: removeChip,
     relaxations: relaxations, sortCompanies: sortCompanies, paginate: paginate,
-    additions: additions, latestDate: latestDate, money: money, toCsv: toCsv,
+    additions: additions, latestDate: latestDate, newDate: newDate, listNotes: listNotes, money: money, toCsv: toCsv,
     toQuery: toQuery, fromQuery: fromQuery
   };
 });

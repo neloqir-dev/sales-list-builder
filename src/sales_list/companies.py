@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -92,6 +93,13 @@ def read_list(path: str | Path) -> dict[str, str]:
         return {row["法人番号"]: row.get("追加日", "") for row in csv.DictReader(f)}
 
 
+def csv_cell(value: str) -> str:
+    """表計算ソフトで式として動かないよう、記号などで始まる文字には ' を付ける(負の数はそのまま)。"""
+    if value[:1] in ("=", "+", "-", "@", "\t", "\r", "\n") and not re.fullmatch(r"-\d+(\.\d+)?", value):
+        return "'" + value
+    return value
+
+
 def write_list(
     path: str | Path, companies: list[Company], added: dict[str, str], with_links: bool = True
 ) -> None:
@@ -108,11 +116,11 @@ def write_list(
             writer.writerow(
                 {
                     "法人番号": c.corporate_number,
-                    "法人名": c.name,
-                    "所在地": c.location,
-                    "業種": "・".join(c.industries),
-                    "事業概要": c.summary,
-                    "設立": c.founded,
+                    "法人名": csv_cell(c.name),
+                    "所在地": csv_cell(c.location),
+                    "業種": csv_cell("・".join(c.industries)),
+                    "事業概要": csv_cell(c.summary),
+                    "設立": csv_cell(c.founded),
                     "資本金": "" if c.capital is None else str(c.capital),
                     "従業員数": "" if c.employees is None else str(c.employees),
                     "Webサイト": c.url,

@@ -97,6 +97,14 @@ def _number(entry: dict, key: str, where: str) -> int | None:
     return value
 
 
+def _texts(entry: dict, key: str, where: str) -> tuple[str, ...]:
+    """文字の並び。かっこを忘れて "製造業" と書くと1字ずつに分かれてしまうので、並びでなければ断る。"""
+    value = entry.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ConfigError(f'{where}: {key} は ["…", "…"] のように、かっこ [ ] で囲んで書いてください')
+    return tuple(v.strip() for v in value if v.strip())
+
+
 def parse_lists(data: dict) -> list[ListSpec]:
     entries = data.get("lists") or []
     if not entries:
@@ -125,7 +133,7 @@ def parse_lists(data: dict) -> list[ListSpec]:
         elif prefecture not in PREFECTURE_CODES:
             raise ConfigError(f"{where}: prefecture(都道府県名)か city_code を書いてください")
 
-        types = tuple(str(t).strip() for t in entry.get("corporate_types", []))
+        types = _texts(entry, "corporate_types", where)
         for corporate_type in types:
             if corporate_type not in CORPORATE_TYPES:
                 raise ConfigError(
@@ -156,7 +164,7 @@ def parse_lists(data: dict) -> list[ListSpec]:
                 name=name,
                 prefecture=prefecture,
                 city_code=city_code,
-                industries=tuple(str(i).strip() for i in entry.get("industries", []) if str(i).strip()),
+                industries=_texts(entry, "industries", where),
                 corporate_types=types,
                 max_companies=max_companies,
                 **ranges,

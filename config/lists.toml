@@ -10,6 +10,7 @@
 #                     https://www.soumu.go.jp/denshijiti/code.html
 #   industries      … 業種名(一部だけでも可)。複数書くと、どれかに当てはまる会社が対象です
 #                     例: ["情報通信業"]、["製造業", "卸売業"]。省略すると業種では絞りません
+#                     1つだけのときも、かっこ [ ] で囲みます
 #   corporate_types … 会社の種類。["株式会社", "合同会社"] など。省略可
 #   capital_from / capital_to     … 資本金(円)の範囲。省略可
 #   employees_from / employees_to … 従業員数の範囲。省略可

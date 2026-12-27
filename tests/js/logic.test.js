@@ -131,3 +131,27 @@ test("業種の名前に「・」が入っていても、1つの業種として�
   assert.deepEqual(Logic.splitIndustries("電気・ガス・熱供給・水道業"), ["電気・ガス・熱供給・水道業"]);
   assert.deepEqual(Logic.splitIndustries(""), []);
 });
+
+test("今回の新着が0社の週は、前の回に加わった会社を「新しく加わった」と出さない", () => {
+  assert.equal(Logic.newDate({ new_count: 2 }, list()), LATEST);
+  const none = Logic.newDate({ new_count: 0 }, list());
+  assert.deepEqual(Logic.filterCompanies(list(), F({ onlyNew: true }), none), []);
+});
+
+test("リストを作った日が分かれば、0社で始まったリストの最初の会社も「加わった」と記録する", () => {
+  assert.deepEqual(Logic.additions(list(), "2026-01-01").map((e) => e.first), [false, false]);
+  assert.deepEqual(Logic.additions(list(), "2026-01-05").map((e) => e.first), [false, true]);
+});
+
+test("調べきれない・載せていない会社があるときは、断り書きを出す", () => {
+  assert.deepEqual(Logic.listNotes({ pending: 0 }), []);
+  const text = Logic.listNotes({ pending: 1, unavailable: 2, searched: 2000, over_limit: 3 }).join("/");
+  for (const part of ["ほかに 1社", "会社が 2社", "先頭の 2,000社", "こえた 3社"]) assert.ok(text.includes(part), part);
+});
+
+test("式よけの ' は画面では外し、しぼった結果のCSVでは付け直す。負の数はそのまま", () => {
+  const [c] = Logic.toCompanies("法人番号,法人名,所在地,業種,事業概要,設立,資本金,従業員数,Webサイト,追加日,詳細ページ\n1,'=1+1,'@東京,,,,,,,,\n");
+  assert.deepEqual([c.name, c.location], ["=1+1", "@東京"]);
+  assert.ok(Logic.toCsv([c], ["location"]).includes("'=1+1,'@東京"));
+  assert.ok(Logic.toCsv([{ ...c, name: "\t=1", location: "-200" }], ["location"]).includes("'\t=1,-200"));
+});

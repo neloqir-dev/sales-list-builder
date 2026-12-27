@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import http.client
 import logging
+import re
 import time
 import urllib.error
 from typing import Callable, TypeVar
@@ -19,7 +21,11 @@ def describe_error(error: Exception) -> str:
         return f"接続エラー({error.reason})"
     if isinstance(error, TimeoutError):
         return "タイムアウト"
-    return f"{type(error).__name__}: {error}"
+    text = str(error)
+    # 送り先のURLを書きまちがえたとき、Pythonのエラー文にはURLが丸ごと入る。通知先のURLは秘密なので出さない
+    if isinstance(error, http.client.InvalidURL) or text.startswith("unknown url type"):
+        return "URLの書き方に誤りがあります(https:// から始まっているか確認してください)"
+    return f"{type(error).__name__}: " + re.sub(r"https?://\S+", "(URL)", text)
 
 
 def is_retryable(error: Exception) -> bool:

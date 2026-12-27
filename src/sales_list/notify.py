@@ -15,6 +15,17 @@ log = logging.getLogger(__name__)
 DISCORD_LIMIT = 1900  # Discordは1通2,000文字まで
 USER_AGENT = "sales-list-builder/1.0"
 NAMES_SHOWN = 8  # 1つのリストにつき、通知に載せる新着の社数
+MAX_UNSENT = 5  # 送れなかった通知を、宛先ごとにいくつまで取っておくか
+
+
+def _limits(result: Result) -> list[str]:
+    """上限のために載せていない会社があれば、だまって捨てずに知らせる。"""
+    lines = []
+    if result.truncated:
+        lines.append(f"※ 検索結果が多いため、先頭の {result.candidates:,}社だけを調べています(条件をしぼると、残りも調べられます)")
+    if result.over_limit:
+        lines.append(f"※ 上限の {result.spec.max_companies:,}社をこえた {result.over_limit:,}社は、載せていません")
+    return lines
 
 
 def build_message(
@@ -33,12 +44,16 @@ def build_message(
         total = len(result.companies)
         if result.first_run:
             lines.append(f"■ {result.spec.name}: {total}社のリストを作成しました")
+            lines.extend(_limits(result))
             continue
         lines.append(f"■ {result.spec.name}: 新着 {len(result.new)}社(全 {total}社)")
         for company in result.new[:NAMES_SHOWN]:
             lines.append(f"・{company.name}({company.location})")
         if len(result.new) > NAMES_SHOWN:
             lines.append(f"…ほか {len(result.new) - NAMES_SHOWN}社")
+        if result.backfilled:
+            lines.append(f"(ほかに、前からあって後から調べた会社を {result.backfilled}社 加えました)")
+        lines.extend(_limits(result))
     if failures:
         lines.append(f"⚠ 更新できなかったリスト {len(failures)}件")
         lines.extend(f"・{name}({reason})" for name, reason in failures)
@@ -87,3 +102,25 @@ def send(
             log.error("%s への通知に失敗しました(%s)", name, describe_error(error))
             failed.append(name)
     return failed
+
+
+def deliver(message: str | None, unsent: dict[str, list[str]], urls: dict[str, str], **options):
+    """前回送れなかった通知を先に送り、続けて今回の通知を送る。
+
+    urls は 宛先の名前("Slack" / "Discord")→ URL。
+    送れなかった宛先の名前と、次の回に送り直す通知を返す。
+    """
+    failed: list[str] = []
+    left: dict[str, list[str]] = {}
+    if message and not any(urls.values()):
+        log.info("通知先が未登録のため、通知は送りません")
+    for name, url in urls.items():
+        if not url:
+            continue
+        queue = [*unsent.get(name, []), *([message] if message else [])]
+        while queue and not send(queue[0], **{f"{name.lower()}_url": url}, **options):
+            queue.pop(0)
+        if queue:
+            failed.append(name)
+            left[name] = queue[-MAX_UNSENT:]
+    return failed, left

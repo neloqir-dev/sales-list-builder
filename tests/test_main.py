@@ -7,7 +7,8 @@ from sales_list import main as app
 from sales_list.builder import Result
 from sales_list.companies import Company, read_list
 from sales_list.config import ListSpec
-from sales_list.notify import DISCORD_LIMIT, build_message, send
+from sales_list.notify import DISCORD_LIMIT, build_message, deliver, send
+from sales_list.retry import describe_error
 
 SPEC = ListSpec(id="a", name="リストA", prefecture="東京都")
 
@@ -182,3 +183,115 @@ def test_lists_are_pushed_to_the_spreadsheet_when_configured(tmp_path, monkeypat
     sent.clear()
     sample_run(tmp_path, "2026-11-30")  # --dry-run では送らない
     assert sent == []
+
+
+class ListClient:
+    """会社の一覧をそのまま返す取得元。companies はテストの途中で足せる。"""
+
+    companies = []
+
+    def __init__(self, token):
+        pass
+
+    def search_page(self, spec, page):
+        return [{"corporate_number": n, "name": f"会社{n}", "update_date": "1"} for n in self.companies]
+
+    def detail(self, number):
+        return {"corporate_number": number, "name": f"会社{number}", "industry": ["情報通信業"], "update_date": "1"}
+
+
+@pytest.fixture
+def weekly(tmp_path, real_mode, monkeypatch):
+    """1週分を動かす関数。送った通知は weekly.sent に入り、weekly.down を真にすると送信に失敗する。"""
+    monkeypatch.setattr(ListClient, "companies", [])
+    monkeypatch.setattr(app.gbizinfo, "Client", ListClient)
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://slack.example/x")
+    for name in ("DISCORD_WEBHOOK_URL", "SHEETS_WEBHOOK_URL", "SITE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    real_send = app.notify.send
+
+    def post_json(url, payload):
+        if week.down:
+            raise urllib.error.HTTPError("https://example.invalid", 404, "error", None, None)
+        week.sent.append(payload["text"])
+
+    monkeypatch.setattr(app.notify, "send", lambda text, **o: real_send(text, **{**o, "post_json": post_json}))
+
+    def week(day, *extra):
+        code = app.main([a for a in real_mode if a != "--dry-run"] + ["--today", day, *extra])
+        week.index = json.loads((tmp_path / "data" / "lists.json").read_text(encoding="utf-8"))
+        return code
+
+    week.sent, week.down, week.companies = [], False, ListClient.companies
+    return week
+
+
+def test_first_company_after_an_empty_week_is_reported_by_name(weekly):
+    assert weekly("2026-12-07") == 0
+    weekly.companies.append("1")
+    assert weekly("2026-12-14") == 0
+    assert "新着 1社(全 1社)" in weekly.sent[-1] and "・会社1(" in weekly.sent[-1]
+    assert weekly.index["lists"][0]["new_count"] == 1
+    assert weekly.index["lists"][0]["created"] == "2026-12-07"
+
+
+def test_companies_left_over_from_the_first_week_are_added_quietly(tmp_path, weekly):
+    weekly.companies.extend(["1", "2", "3"])
+    weekly("2026-12-07", "--max-lookups", "1")
+    assert json.loads((tmp_path / "waiting.json").read_text(encoding="utf-8")) == {"shibuya-it": ["2", "3"]}
+    count = len(weekly.sent)
+    weekly("2026-12-14")
+    assert len(weekly.sent) == count  # 前からいた会社だけなので、新着の通知はしない
+    assert weekly.index["lists"][0]["new_count"] == 0 and weekly.index["lists"][0]["count"] == 3
+    assert set(read_list(tmp_path / "data" / "lists" / "shibuya-it.csv").values()) == {"2026-12-07"}
+    assert not (tmp_path / "waiting.json").exists()
+
+
+def test_unsent_notification_is_sent_again_next_week(tmp_path, weekly):
+    weekly("2026-12-07")
+    weekly.companies.append("1")
+    weekly.down = True
+    assert weekly("2026-12-14") == 1
+    weekly.sent.clear()
+    weekly.down = False
+    assert weekly("2026-12-21") == 0  # この週の新着は0社
+    assert len(weekly.sent) == 1 and "2026-12-14" in weekly.sent[0] and "・会社1(" in weekly.sent[0]
+    assert not (tmp_path / "unsent.json").exists()
+
+
+def test_failed_list_keeps_its_companies_but_not_the_new_mark(weekly, monkeypatch):
+    weekly("2026-12-07")
+    weekly.companies.append("1")
+    weekly("2026-12-14")
+    monkeypatch.setattr(app.gbizinfo, "Client", lambda token: FakeClient(token, fail=True))
+    assert weekly("2026-12-21") == 1
+    assert (weekly.index["lists"][0]["count"], weekly.index["lists"][0]["new_count"]) == (1, 0)
+
+
+def test_deliver_keeps_order_and_only_the_targets_that_failed():
+    sent = []
+
+    def post_json(url, payload):
+        if "slack" in url:
+            raise urllib.error.URLError("down")
+        sent.append(payload["content"])
+
+    failed, left = deliver("今週", {"Slack": ["先週"], "Discord": ["先週"]},
+                           {"Slack": "https://slack.example/x", "Discord": "https://discord.example/y"},
+                           post_json=post_json, sleep=lambda _: None)
+    assert (failed, left, sent) == (["Slack"], {"Slack": ["先週", "今週"]}, ["先週", "今週"])
+    assert deliver(None, {}, {"Slack": "https://slack.example/x", "Discord": ""}) == ([], {})
+
+
+def test_message_tells_when_companies_are_left_out():
+    r = result(1, 30)
+    r.truncated, r.candidates, r.over_limit, r.backfilled = True, 2000, 5, 3
+    text = build_message("2026-11-23", [r], [])
+    assert "先頭の 2,000社だけ" in text and "こえた 5社は、載せていません" in text and "後から調べた会社を 3社" in text
+
+
+@pytest.mark.parametrize("url", ["hooks.example.invalid/services/HIMITSU", "https://hooks.example.invalid/HIMITSU x"])
+def test_mistyped_webhook_url_is_not_written_to_the_log(url, caplog):
+    assert send("x", slack_url=url, sleep=lambda _: None) == ["Slack"]
+    assert "HIMITSU" not in caplog.text and "URLの書き方" in caplog.text
+    assert "HIMITSU" not in describe_error(ValueError("bad: https://hooks.example.invalid/HIMITSU"))

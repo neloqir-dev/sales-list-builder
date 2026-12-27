@@ -26,6 +26,9 @@ body {
   font-size: 1rem;
   line-height: 1.6;
   -webkit-text-size-adjust: 100%;
+  /* 言葉の切れ目で折り返し、最後の行に1〜2字だけ残らないようにする */
+  word-break: auto-phrase;
+  text-wrap: pretty;
 }
 h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
@@ -105,13 +108,13 @@ main.wrap { padding-bottom: 3rem; }
 .chosen { margin: 0 auto 0 0.6rem; padding: 0 0.4rem; background: var(--pin-pale); color: #a3262b; font-size: 0.75rem; font-weight: 500; }
 .facet[open] { padding-bottom: 0.5rem; }
 
-.check { display: flex; align-items: center; gap: 0.6rem; min-height: 2.25rem; font-size: 0.9375rem; cursor: pointer; }
+.check { display: flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; font-size: 0.9375rem; cursor: pointer; }
 .check input { flex: none; width: 1.125rem; height: 1.125rem; accent-color: var(--ink); }
 .check .n { margin-left: auto; font-family: var(--num); font-size: 0.875rem; color: var(--muted); }
 .check.is-zero { color: #9a98b8; }
 .only-new { margin-top: 0.5rem; font-weight: 700; }
 .facets-note { margin-top: 0.75rem; font-size: 0.75rem; color: var(--muted); }
-.facets-close { display: none; margin-top: 1rem; width: 100%; }
+.button.facets-close { display: none; margin-top: 1rem; width: 100%; }
 
 .results { padding: 1.25rem; }
 .results-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
@@ -123,7 +126,7 @@ main.wrap { padding-bottom: 3rem; }
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 2rem;
+  min-height: 2.75rem;
   padding: 0 0.3rem 0 0.75rem;
   border: 1px solid var(--ink);
   border-radius: 999px;
@@ -132,7 +135,7 @@ main.wrap { padding-bottom: 3rem; }
   cursor: pointer;
 }
 .chip-x { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--ink); color: #fff; font-size: 0.875rem; line-height: 1; }
-.link { padding: 0.25rem 0; border: 0; background: none; color: var(--ink); font-size: 0.875rem; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
+.link { min-height: 2.75rem; padding: 0.25rem 0; border: 0; background: none; color: var(--ink); font-size: 0.875rem; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
 
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.75rem; margin: 1rem 0 0.75rem; }
 .search { flex: 1 1 16rem; }
@@ -148,11 +151,12 @@ main.wrap { padding-bottom: 3rem; }
 .columns { position: relative; font-size: 0.875rem; }
 .columns summary { display: flex; align-items: center; height: 2.75rem; padding: 0 0.8rem; border: 1px solid var(--muted); border-radius: 0.25rem; background: #fff; cursor: pointer; list-style: none; }
 .columns summary::-webkit-details-marker { display: none; }
+.columns:not([open]) .columns-box { display: none; }
 .columns-box { position: absolute; right: 0; top: 3rem; z-index: 5; min-width: 11rem; padding: 0.5rem 0.9rem; border: 1px solid var(--ink); background: #fff; box-shadow: 4px 4px 0 var(--tint); }
 
 /* ---------- 表 ---------- */
 .table-wrap { border-top: 2px solid var(--ink); }
-table { width: 100%; border-collapse: collapse; }
+table { width: 100%; border-collapse: collapse; word-break: normal; } /* 言葉の切れ目だけで折ると、幅960px前後で表がはみ出す */
 thead th { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--ink); font-size: 0.75rem; font-weight: 500; color: var(--muted); text-align: left; white-space: nowrap; }
 tbody th, tbody td { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; font-size: 0.9375rem; font-weight: 400; }
 .num { text-align: right !important; font-family: var(--num); white-space: nowrap; }
@@ -162,6 +166,7 @@ td.col-number, td.col-added { font-family: var(--num); white-space: nowrap; }
 .company.is-open th, .company.is-open td { border-bottom-color: transparent; }
 
 .name {
+  position: relative;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -178,6 +183,8 @@ td.col-number, td.col-added { font-family: var(--num); white-space: nowrap; }
 .name:hover .name-text { text-decoration-color: var(--ink); }
 .name::before { content: "+"; display: grid; place-items: center; flex: none; width: 1.25rem; height: 1.25rem; border: 1px solid var(--ink); font-family: var(--num); font-size: 0.875rem; font-weight: 500; line-height: 1; }
 .name[aria-expanded="true"]::before { content: "−"; background: var(--ink); color: #fff; }
+/* 行の高さは変えずに、押せる範囲だけを上下に広げる(44px以上) */
+.name::after { content: ""; position: absolute; inset: -0.5rem 0 -0.7rem; }
 .new { padding: 0 0.4rem; border-radius: 999px 999px 999px 0; background: var(--pin); color: #fff; font-size: 0.75rem; font-weight: 700; }
 .summary { display: block; margin-left: 1.75rem; font-size: 0.8125rem; color: var(--muted); }
 
@@ -188,6 +195,7 @@ td.col-number, td.col-added { font-family: var(--num); white-space: nowrap; }
 .detail dd { font-size: 0.9375rem; overflow-wrap: anywhere; }
 .detail dd small { display: block; font-size: 0.75rem; color: var(--muted); }
 .detail-source { margin-top: 0.5rem; font-size: 0.75rem; color: var(--muted); }
+.detail a, .detail-source a, .site-footer a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .detail-source a { color: var(--ink); }
 
 .none { margin-top: 1rem; padding: 1.25rem; border: 2px solid var(--pin); }
@@ -258,7 +266,10 @@ td.col-number, td.col-added { font-family: var(--num); white-space: nowrap; }
   .results h2 small { display: block; margin: 0; }
   .pick { flex: 1 1 auto; }
   .pick select { flex: 1; min-width: 0; }
-  .columns-box { right: auto; left: 0; }
+  /* 「表示する項目」は、欄の幅いっぱいに開く(押す所がどこに来ても、画面の外へ出ない) */
+  .tools { position: relative; }
+  .columns { position: static; }
+  .columns-box { top: auto; left: 0; right: 0; margin-top: 0.25rem; }
 
   thead { display: none; }
   table, tbody, .company, .company th, .company td { display: block; }

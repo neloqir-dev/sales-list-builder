@@ -1,7 +1,12 @@
-from sales_list.builder import Budget, build
-from sales_list.companies import Company, read_cache, read_list, write_cache, write_list
+import csv
+import urllib.error
+
+import pytest
+
+from sales_list.builder import MAX_CANDIDATES, Budget, build
+from sales_list.companies import Company, csv_cell, read_cache, read_list, write_cache, write_list
 from sales_list.config import ListSpec
-from sales_list.gbizinfo import PAGE_SIZE
+from sales_list.gbizinfo import PAGE_SIZE, ApiError
 
 SPEC = ListSpec(id="a", name="リストA", prefecture="東京都", industries=("情報通信業",), max_companies=50)
 
@@ -151,3 +156,87 @@ def test_list_and_cache_files_round_trip(tmp_path):
     assert read_cache(tmp_path / "cache.json") == {"1": a, "2": b}
     assert read_cache(tmp_path / "none.json") == {}
     assert read_list(tmp_path / "none.csv") == {}
+
+
+def http_error(code):
+    return urllib.error.HTTPError("https://example.invalid", code, "error", None, None)
+
+
+class BrokenClient(FakeClient):
+    """決まった法人番号のときだけ、失敗する取得元。"""
+
+    def __init__(self, companies, errors):
+        super().__init__(companies)
+        self.errors = errors
+
+    def detail(self, number):
+        if number in self.errors:
+            self.detail_calls.append(number)
+            raise self.errors[number]
+        return super().detail(number)
+
+
+def test_one_company_that_cannot_be_fetched_does_not_stop_the_list():
+    companies = {str(n): company(str(n)) for n in range(1, 6)}
+    for error in (http_error(404), http_error(500), ApiError("その会社はありません")):
+        result, _ = run(BrokenClient(companies, {"2": error}))
+        assert [c.corporate_number for c in result.companies] == ["1", "3", "4", "5"]
+        assert result.unavailable == 1
+
+
+def test_many_missing_companies_are_skipped_but_an_outage_stops_the_list():
+    companies = {str(n): company(str(n)) for n in range(1, 8)}
+    result, _ = run(BrokenClient(companies, {str(n): http_error(404) for n in range(1, 6)}))
+    assert [c.corporate_number for c in result.companies] == ["6", "7"]
+
+    down = BrokenClient(companies, {str(n): http_error(503) for n in range(1, 8)})
+    with pytest.raises(urllib.error.HTTPError):
+        run(down)
+    assert len(down.detail_calls) == 3  # 不調の相手に、残りの会社の分まで問い合わせ続けない
+
+
+def test_a_wrong_token_stops_the_list_at_once():
+    client = BrokenClient({"1": company("1"), "2": company("2")}, {"1": http_error(401)})
+    with pytest.raises(urllib.error.HTTPError):
+        run(client)
+    assert client.detail_calls == ["1"]
+
+
+def test_cut_off_search_results_and_companies_over_the_limit_are_reported():
+    client = FakeClient({f"{n:05d}": company(f"{n:05d}") for n in range(MAX_CANDIDATES + 1)})
+    result, _ = run(client, lookups=60)
+    assert result.truncated is True and result.candidates == MAX_CANDIDATES
+    assert (len(result.companies), result.over_limit) == (50, 10)  # SPEC の max_companies は50
+
+    small, _ = run(FakeClient({"1": company("1")}))
+    assert (small.truncated, small.over_limit) == (False, 0)
+
+
+def test_companies_waiting_since_the_first_run_are_not_reported_as_new():
+    companies = {str(n): company(str(n)) for n in range(1, 6)}
+    client = FakeClient(companies)
+    first, cache = run(client, lookups=2, today="2026-11-16")
+    assert first.waiting == {"3", "4", "5"}
+
+    companies["6"] = company("6")  # 次の週に、本当に新しく現れた会社
+    second = build(SPEC, client, cache, first.added, "2026-11-23", Budget(2),
+                   first_run=False, waiting=first.waiting, created="2026-11-16")
+    assert (second.new, second.backfilled, second.waiting) == ([], 2, {"5"})
+    assert second.added["3"] == "2026-11-16"  # 追加日は、リストを作った日にそろえる
+
+    third = build(SPEC, client, cache, second.added, "2026-11-30", Budget(100),
+                  first_run=False, waiting=second.waiting, created="2026-11-16")
+    assert [c.corporate_number for c in third.new] == ["6"]
+    assert third.added["6"] == "2026-11-30" and third.waiting == set()
+
+
+def test_list_file_neutralizes_formulas(tmp_path):
+    bad = Company("1", "=1+1", "@東京都", ("-製造業",), "\t=1", "+2020", 1000000, 12)
+    write_list(tmp_path / "a.csv", [bad], {"1": "2026-11-23"})
+    with open(tmp_path / "a.csv", encoding="utf-8-sig", newline="") as f:
+        row = next(csv.DictReader(f))
+    assert [row[k] for k in ("法人名", "所在地", "業種", "事業概要", "設立")] == [
+        "'=1+1", "'@東京都", "'-製造業", "'\t=1", "'+2020",
+    ]
+    assert (row["資本金"], row["従業員数"]) == ("1000000", "12")
+    assert [csv_cell(v) for v in ("-200", "-1.5", "株式会社A", "")] == ["-200", "-1.5", "株式会社A", ""]

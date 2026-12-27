@@ -31,8 +31,29 @@
     var p = iso.split("-");
     return p.length === 3 ? p[0] + "/" + Number(p[1]) + "/" + Number(p[2]) : iso;
   }
-  function isNew(company) { return state.list.new_count > 0 && company.added === state.latest; }
-  function isFirstRun() { return Logic.additions(state.companies).length <= 1; }
+  function isNew(company) { return !!state.latest && company.added === state.latest; }
+  function additions() { return Logic.additions(state.companies, state.list.created); }
+  function isFirstRun() { return additions().every(function (entry) { return entry.first; }); }
+
+  // ---------- 作り直しても、いた場所(フォーカス)を保つ ----------
+  // 条件や表は、選ぶたびに作り直す。キーボードで使う人が場所を見失わないよう、同じ部品に戻す
+  function mark(node, key) { node.dataset.focusKey = key; return node; }
+  function isGone(node) {
+    if (!node.isConnected || node.disabled) return true;
+    for (var n = node; n; n = n.parentNode) if (n.hidden) return true;
+    return false;
+  }
+  function keepFocus(render) {
+    var before = document.activeElement;
+    render();
+    if (!before || before === document.body || !isGone(before)) return;
+    var key = before.dataset.focusKey;
+    var same = Array.prototype.filter.call(document.querySelectorAll("[data-focus-key]"), function (node) {
+      return node.dataset.focusKey === key && !isGone(node);
+    })[0];
+    // 同じ部品がもうないとき(外した条件の札など)は、結果の件数の見出しへ
+    (same || $("results-title")).focus({ preventScroll: true });
+  }
 
   // ---------- 条件の欄 ----------
   function toggle(list, id) {
@@ -56,7 +77,7 @@
       var details = el("details", "facet");
       details.dataset.key = group.key;
       details.open = opened[group.key] === undefined ? true : opened[group.key];
-      var summary = el("summary", "", group.label);
+      var summary = mark(el("summary", "", group.label), "group:" + group.key);
       var chosen = state.filters[group.key].length;
       if (chosen) summary.appendChild(el("span", "chosen", chosen + "件選択"));
       details.appendChild(summary);
@@ -64,7 +85,7 @@
         var n = counts[group.key][option.id] || 0;
         var checked = state.filters[group.key].indexOf(option.id) !== -1;
         var label = el("label", "check" + (n === 0 && !checked ? " is-zero" : ""));
-        var input = document.createElement("input");
+        var input = mark(document.createElement("input"), "facet:" + group.key + ":" + option.id);
         input.type = "checkbox";
         input.checked = checked;
         input.addEventListener("change", function () {
@@ -82,7 +103,7 @@
 
     $("only-new").checked = state.filters.onlyNew;
     $("count-new").textContent = String(Logic.filterCompanies(state.companies, state.filters, state.latest, "onlyNew")
-      .filter(function (c) { return c.added === state.latest; }).length);
+      .filter(isNew).length);
     document.querySelector(".only-new").hidden = isFirstRun();
   }
 
@@ -108,7 +129,7 @@
     $("count").textContent = total.toLocaleString("ja-JP");
     $("sentence-base").textContent = "リスト全体は " + state.companies.length + "社。" +
       (state.list.conditions ? "集めた条件: " + state.list.conditions : "") +
-      (state.list.pending ? "(詳しい情報を取得中の会社が、ほかに " + state.list.pending + "社あります)" : "");
+      Logic.listNotes(state.list).map(function (note) { return "(" + note + ")"; }).join("");
   }
 
   function renderActive() {
@@ -225,14 +246,14 @@
       var tr = el("tr", "company" + (open ? " is-open" : ""));
       var th = el("th");
       th.scope = "row";
-      var button = el("button", "name");
+      var button = mark(el("button", "name"), "company:" + company.number);
       button.type = "button";
       button.setAttribute("aria-expanded", String(open));
       button.appendChild(el("span", "name-text", company.name));
       if (isNew(company)) button.appendChild(el("span", "new", "新着"));
       button.addEventListener("click", function () {
         state.open = open ? null : company.number;
-        renderTable(pageData);
+        keepFocus(function () { renderTable(pageData); });
       });
       th.appendChild(button);
       th.appendChild(el("span", "summary", company.summary));
@@ -255,7 +276,7 @@
     $("size").value = String(state.size);
     if (pageData.pages <= 1) return;
     var add = function (label, page, current, disabled) {
-      var b = el("button", current ? "is-current" : "", label);
+      var b = mark(el("button", current ? "is-current" : "", label), "page:" + label);
       b.type = "button";
       b.disabled = !!disabled;
       if (current) b.setAttribute("aria-current", "page");
@@ -300,7 +321,7 @@
     Logic.COLUMNS.forEach(function (col) {
       if (col.fixed) return;
       var label = el("label", "check");
-      var input = document.createElement("input");
+      var input = mark(document.createElement("input"), "column:" + col.key);
       input.type = "checkbox";
       input.checked = state.columns.indexOf(col.key) !== -1;
       input.addEventListener("change", function () { toggle(state.columns, col.key); update(); });
@@ -313,7 +334,7 @@
   function renderLog() {
     var list = $("log-list");
     list.textContent = "";
-    Logic.additions(state.companies).slice(0, 6).forEach(function (entry) {
+    additions().slice(0, 6).forEach(function (entry) {
       var li = el("li");
       li.appendChild(el("time", "", shortDate(entry.date)));
       var body = el("div");
@@ -333,7 +354,9 @@
   }
 
   // 条件が変わるたびに、数・札・表・URLをまとめて作り直す(数え上げの演出はしない。数はすぐに一致させる)
-  function update() {
+  function update() { keepFocus(render); }
+
+  function render() {
     var all = shown();
     var pageData = Logic.paginate(all, state.page, state.size);
     state.page = pageData.page;
@@ -361,17 +384,24 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
+  var lastRequest = 0;
+
   function selectList(list, keep) {
-    state.list = list;
-    Array.prototype.forEach.call($("list-tabs").children, function (tab) {
-      tab.setAttribute("aria-pressed", String(tab.dataset.id === list.id));
-    });
+    var request = ++lastRequest;
+    if (!state.list) state.list = list;
     return fetch("data/" + list.file, { cache: "no-cache" }).then(function (r) {
       if (!r.ok) throw new Error(list.file + ": " + r.status);
       return r.text();
     }).then(function (text) {
+      // 続けて別のリストが選ばれていたら、遅れて届いた方は使わない
+      if (request !== lastRequest) return;
+      // 名前と中身が食いちがわないよう、読み込めてから切りかえる
+      state.list = list;
+      Array.prototype.forEach.call($("list-tabs").children, function (tab) {
+        tab.setAttribute("aria-pressed", String(tab.dataset.id === list.id));
+      });
       state.companies = Logic.toCompanies(text);
-      state.latest = Logic.latestDate(state.companies);
+      state.latest = Logic.newDate(list, state.companies);
       if (!keep) {
         state.filters = Logic.emptyFilters();
         state.page = 1;
@@ -386,7 +416,7 @@
       link.download = list.id + ".csv";
       renderLog();
       update();
-    }).catch(showError);
+    }).catch(function (error) { if (request === lastRequest) showError(error); });
   }
 
   function showError(error) {

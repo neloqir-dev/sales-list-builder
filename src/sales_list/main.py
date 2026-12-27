@@ -50,6 +50,15 @@ def read_index(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def write_state(path: Path, data: dict) -> None:
+    """次の回に引き継ぐ記録。引き継ぐものがなければ、ファイルを残さない。"""
+    if data:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    else:
+        path.unlink(missing_ok=True)
+
+
 def append_run_log(path: Path, row: dict[str, str]) -> None:
     is_new = not path.exists()
     with open(path, "a", encoding="utf-8-sig" if is_new else "utf-8", newline="") as f:
@@ -75,13 +84,13 @@ def make_pause(sleep=time.sleep):
 SHEET_HEADER = ["法人番号", "法人名", "所在地", "業種", "事業概要", "設立", "資本金", "従業員数", "Webサイト", "追加日"]
 
 
-def sheet_tab(result: Result) -> dict:
+def sheet_tab(result: Result, name: str = "") -> dict:
     """スプレッドシートに書き出す内容:1つのリストを1枚のシートにする(新しく追加された会社が上)。"""
     companies = sorted(result.companies, key=lambda c: c.name)
     companies.sort(key=lambda c: result.added.get(c.corporate_number, ""), reverse=True)
     blank = lambda v: "" if v is None else v  # noqa: E731
     return sheets.tab(
-        result.spec.name,
+        name or result.spec.name,
         SHEET_HEADER,
         [[c.corporate_number, c.name, c.location, "・".join(c.industries), c.summary, c.founded,
           blank(c.capital), blank(c.employees), c.url, result.added.get(c.corporate_number, "")]
@@ -94,6 +103,8 @@ def run(args: argparse.Namespace) -> int:
     lists_dir = data_dir / "lists"
     index_path = data_dir / "lists.json"
     cache_path = Path(args.cache)
+    waiting_path = cache_path.with_name("waiting.json")  # 最初の回に調べきれなかった会社
+    unsent_path = cache_path.with_name("unsent.json")  # 送れなかった通知
     now = datetime.now(JST)
     today = args.today or now.strftime("%Y-%m-%d")
 
@@ -107,11 +118,13 @@ def run(args: argparse.Namespace) -> int:
         specs = load_lists(args.config)
         client = gbizinfo.Client(token)
         cache = read_cache(cache_path)
+        waiting = read_index(waiting_path) if same_source else {}
+        unsent = read_index(unsent_path)
         pause = make_pause()
     else:
         specs = sample_source.SPECS
         client = sample_source.SampleClient(today)
-        cache = {}
+        cache, waiting, unsent = {}, {}, {}
         pause = lambda: None  # noqa: E731 - サンプルは通信しないので待たない
 
     if index and not same_source:
@@ -126,18 +139,23 @@ def run(args: argparse.Namespace) -> int:
     entries = []
     for spec in specs:
         path = lists_dir / f"{spec.id}.csv"
+        previous = next((e for e in index.get("lists", []) if e.get("id") == spec.id), None) if same_source else None
+        # 前回が0社でも、リストのファイルがあれば「初めて」ではない
+        first_run = not path.exists()
+        created = today if first_run else (previous or {}).get("created", "")
         try:
-            result = build(spec, client, cache, read_list(path), today, budget, pause)
+            result = build(spec, client, cache, read_list(path), today, budget, pause,
+                           first_run=first_run, waiting=set(waiting.get(spec.id, [])), created=created)
         except Exception as error:  # noqa: BLE001 - 1つのリストの失敗で全体を止めない
             reason = str(error) if isinstance(error, gbizinfo.ApiError) else describe_error(error)
             log.error("更新失敗: %s(%s)", spec.name, reason)
             failures.append((spec.name, reason))
-            previous = next((e for e in index.get("lists", []) if e.get("id") == spec.id), None)
-            if previous and same_source:
-                entries.append(previous)  # 前回のリストをそのまま残す
+            if previous:
+                entries.append({**previous, "new_count": 0})  # 前回のリストを残す。今回の新着はない
             continue
         write_list(path, result.companies, result.added, with_links=args.source == "gbizinfo")
         results.append(result)
+        waiting[spec.id] = sorted(result.waiting)
         entries.append(
             {
                 "id": spec.id,
@@ -146,12 +164,18 @@ def run(args: argparse.Namespace) -> int:
                 "count": len(result.companies),
                 "new_count": 0 if result.first_run else len(result.new),
                 "pending": result.pending,
+                "unavailable": result.unavailable,
+                "searched": result.candidates if result.truncated else 0,  # 検索結果を途中で打ち切ったときだけ入る
+                "over_limit": result.over_limit,
+                "created": created,
                 "file": f"lists/{spec.id}.csv",
             }
         )
 
     if args.source == "gbizinfo":
         write_cache(cache_path, cache)
+        ids = {spec.id for spec in specs}
+        write_state(waiting_path, {key: numbers for key, numbers in waiting.items() if numbers and key in ids})
     data_dir.mkdir(parents=True, exist_ok=True)
     index_path.write_text(
         json.dumps(
@@ -173,21 +197,32 @@ def run(args: argparse.Namespace) -> int:
     notify_failed: list[str] = []
     if message and args.dry_run:
         log.info("通知の内容(--dry-run のため送信しません):\n%s", message)
-    elif message:
-        notify_failed = notify.send(
+    elif message or unsent:
+        notify_failed, unsent = notify.deliver(
             message,
-            slack_url=os.environ.get("SLACK_WEBHOOK_URL", ""),
-            discord_url=os.environ.get("DISCORD_WEBHOOK_URL", ""),
+            unsent,
+            {"Slack": os.environ.get("SLACK_WEBHOOK_URL", ""), "Discord": os.environ.get("DISCORD_WEBHOOK_URL", "")},
         )
+        if args.source == "gbizinfo":
+            write_state(unsent_path, unsent)  # 送れなかった分は、次の回に送り直す
 
     # スプレッドシートへの書き出し(設定してある場合だけ)。確認のみの実行では送らない
-    if results and not args.dry_run and sheets.push_if_configured([sheet_tab(r) for r in results]):
+    names = sheets.unique_names([(spec.id, spec.name) for spec in specs])
+    if results and not args.dry_run and sheets.push_if_configured([sheet_tab(r, names[r.spec.id]) for r in results]):
         notify_failed.append("スプレッドシート")
 
     pending = sum(r.pending for r in results)
     memo = []
     if pending:
         memo.append(f"未調査 {pending}社(次回以降に調べます)")
+    if sum(r.unavailable for r in results):
+        memo.append(f"取得できず {sum(r.unavailable for r in results)}社")
+    if sum(r.backfilled for r in results):
+        memo.append(f"後から調べて追加 {sum(r.backfilled for r in results)}社")
+    if any(r.truncated for r in results):
+        memo.append("検索結果が多く、途中まで: " + "・".join(r.spec.name for r in results if r.truncated))
+    if sum(r.over_limit for r in results):
+        memo.append(f"上限をこえて載せていない {sum(r.over_limit for r in results)}社")
     if notify_failed:
         memo.append("送信失敗: " + "・".join(notify_failed))
     append_run_log(
